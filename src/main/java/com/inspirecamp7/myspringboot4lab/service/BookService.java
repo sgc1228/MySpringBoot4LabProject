@@ -3,10 +3,12 @@ package com.inspirecamp7.myspringboot4lab.service;
 import com.inspirecamp7.myspringboot4lab.controller.dto.BookDTO;
 import com.inspirecamp7.myspringboot4lab.entity.Book;
 import com.inspirecamp7.myspringboot4lab.entity.BookDetail;
+import com.inspirecamp7.myspringboot4lab.entity.Publisher;
 import com.inspirecamp7.myspringboot4lab.exception.BusinessException;
 import com.inspirecamp7.myspringboot4lab.exception.ErrorCode;
 import com.inspirecamp7.myspringboot4lab.repository.BookDetailRepository;
 import com.inspirecamp7.myspringboot4lab.repository.BookRepository;
+import com.inspirecamp7.myspringboot4lab.repository.PublisherRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +21,7 @@ import java.util.List;
 public class BookService {
     private final BookRepository bookRepository;
     private final BookDetailRepository bookDetailRepository;
+    private final PublisherRepository publisherRepository;
 
     public List<BookDTO.Response> getAllBooks() {
         return bookRepository.findAll()
@@ -28,7 +31,7 @@ public class BookService {
     }
 
     public BookDTO.Response getBookById(Long id) {
-        Book book = bookRepository.findByIdWithBookDetail(id)
+        Book book = bookRepository.findByIdWithAllDetails(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
                         "Book", "id", id));
         return BookDTO.Response.fromEntity(book);
@@ -55,11 +58,24 @@ public class BookService {
                 .toList();
     }
 
+    public List<BookDTO.Response> getBooksByPublisherId(Long publisherId) {
+        if (!publisherRepository.existsById(publisherId)) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                    "Publisher", "id", publisherId);
+        }
+        return bookRepository.findByPublisherId(publisherId)
+                .stream()
+                .map(BookDTO.Response::fromEntity)
+                .toList();
+    }
+
     @Transactional
     public BookDTO.Response createBook(BookDTO.Request request) {
         if (bookRepository.existsByIsbn(request.getIsbn())) {
             throw new BusinessException(ErrorCode.ISBN_DUPLICATE, request.getIsbn());
         }
+
+        Publisher publisher = findPublisher(request.getPublisherId());
 
         Book book = Book.builder()
                 .title(request.getTitle())
@@ -68,6 +84,7 @@ public class BookService {
                 .price(request.getPrice())
                 .publishDate(request.getPublishDate())
                 .build();
+        publisher.addBook(book);
 
         if (request.getDetailRequest() != null) {
             BookDetail bookDetail = BookDetail.builder()
@@ -97,11 +114,14 @@ public class BookService {
             throw new BusinessException(ErrorCode.ISBN_DUPLICATE, request.getIsbn());
         }
 
+        Publisher publisher = findPublisher(request.getPublisherId());
+
         book.setTitle(request.getTitle());
         book.setAuthor(request.getAuthor());
         book.setIsbn(request.getIsbn());
         book.setPrice(request.getPrice());
         book.setPublishDate(request.getPublishDate());
+        book.setPublisher(publisher);
 
         if (request.getDetailRequest() != null) {
             BookDetail bookDetail = book.getBookDetail();
@@ -128,5 +148,11 @@ public class BookService {
                     "Book", "id", id);
         }
         bookRepository.deleteById(id);
+    }
+
+    private Publisher findPublisher(Long publisherId) {
+        return publisherRepository.findById(publisherId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                        "Publisher", "id", publisherId));
     }
 }
